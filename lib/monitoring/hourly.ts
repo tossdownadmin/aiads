@@ -8,7 +8,7 @@ import type {Source} from './types';
 
 type HourlySource = {day:string; spend:string|null; impressions:string|null; currency:string; timezone:string; observedAt:string};
 export type HourlyAccount = {id:string; name:string; status:'attention'|'delivering'|'waiting'|'no-campaigns'|'limited'; alert:string; today:HourlySource|null; recommendations?:{campaignId:string;campaign:string;title:string;message:string}[]|null; rejected:string[]; active:number|null; lastSuccessAt:string|null; checkedAt:string};
-export type HourlyRun = {slot:string; startedAt:string; completedAt:string; rows:HourlyAccount[]};
+export type HourlyRun = {trigger?:'manual'|'scheduled';slot:string; startedAt:string; completedAt:string; rows:HourlyAccount[]};
 const latestPath='monitoring/hourly/latest-v1.json',lockPath='monitoring/hourly/lock-v1.json';
 const currentHourly=()=>readPrivate<HourlyRun>(latestPath);
 export async function latestHourly(){return (await currentHourly()).value;}
@@ -52,18 +52,33 @@ async function sample(account:MetaAccount) {
   const coverageComplete = !!validCampaigns && advice.data!.every(row=>Array.isArray(row.recommendations));
   return {...hourlyAccount(account,day,at,insights,campaigns,ads),recommendations:recommendations.length || coverageComplete ? recommendations : null};
 }
-export async function syncHourly() {
+export async function syncHourly(trigger:'manual'|'scheduled'='manual') {
+  let stage='read latest';
+  try {
+    return await collectHourly(trigger,value=>{stage=value;});
+  } catch(error) {
+    const kind=error instanceof Error ? error.constructor.name : 'UnknownError';
+    // Report stage and provider error class without tokens, account data or URLs.
+    console.error('Hourly monitoring failed',{stage,kind});
+    throw error;
+  }
+}
+async function collectHourly(trigger:'manual'|'scheduled',stage:(value:string)=>void) {
   const now=new Date(),slot=now.toISOString().slice(0,13);
   const previous=await currentHourly();
   if(previous.value?.slot===slot)return {status:'already_checked',run:previous.value};
+  stage('read lease');
   const lock=await readPrivate<{until:number}>(lockPath);
   if(lock.value && lock.value.until>Date.now())return {status:'running'};
   let lease:string;
+  stage('claim lease');
   try{lease=await writePrivate(lockPath,{until:Date.now()+305000},lock.version);}
   catch(e){if(e instanceof MonitorConflict)return {status:'running'};throw e;}
   try {
+    stage('read current receipt');
     const baseline=await currentHourly();
     if(baseline.value && baseline.value.slot>=slot)return {status:'already_checked',run:baseline.value};
+    stage('load assignments');
     const clients=await monitoredClients(), accounts=await discoverMonitorAccounts(clients.map(c=>c.accountId)).catch(()=>null);
     const rows:HourlyAccount[]=[];
     let cursor=0;
@@ -77,11 +92,14 @@ export async function syncHourly() {
       }
     }));
     rows.sort((a,b)=>a.name.localeCompare(b.name));
-    const run:HourlyRun={slot,startedAt:now.toISOString(),completedAt:new Date().toISOString(),rows};
+    const run:HourlyRun={trigger,slot,startedAt:now.toISOString(),completedAt:new Date().toISOString(),rows};
     // A retry may find the immutable receipt after a failure publishing the latest pointer.
+    stage('read hourly receipt');
     const path='monitoring/hourly/runs/'+slot+'.json',saved=await readPrivate<HourlyRun>(path);
+    stage('save hourly receipt');
     if(!saved.value)await writePrivate(path,run);
     const published=saved.value||run;
+    stage('publish latest receipt');
     await writePrivate(latestPath,published,baseline.version);
     return {status:published.rows.some(r=>r.lastSuccessAt!==r.checkedAt||r.status==='limited')?'partial':'complete',run:published};
   } finally {await writePrivate(lockPath,{until:0},lease).catch(()=>undefined);}

@@ -14,7 +14,7 @@
     },
     {
       "path": "/api/monitoring/hourly/cron",
-      "schedule": "5 * * * *"
+      "schedule": "5,10,20,30,40,50 * * * *"
     }
   ]
 }
