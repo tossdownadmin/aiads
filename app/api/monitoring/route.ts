@@ -15,7 +15,8 @@ export async function GET(request:Request) {
   const url=new URL(request.url),period=periodSchema.safeParse(url.searchParams.get('period')||'7d');
   if(!period.success)return reply({error:'Choose a 7-day or 30-day period.'},400);
   try {
-    const accounts=await discoverMonitorAccounts(),id=url.searchParams.get('accountId');
+    const activeClients=await monitoredClients();
+    const accounts=await discoverMonitorAccounts(activeClients.map(c=>c.accountId)),id=url.searchParams.get('accountId');
     if(id){
       const account=await assignedAccount(accounts,id);
       if(url.searchParams.get('view')==='history')return reply({history:await monitorHistory(id,period.data)});
@@ -23,7 +24,7 @@ export async function GET(request:Request) {
       if(!snapshot)return reply({error:'No saved source snapshot for this account and period.'},404);
       return reply({account,snapshot:url.searchParams.get('view')==='summary'?monitorSummary(snapshot):snapshot});
     }
-    const activeClients=await monitoredClients(),rows=[];
+    const rows=[];
     for(let i=0;i<activeClients.length;i+=3)rows.push(...await Promise.all(activeClients.slice(i,i+3).map(client=>portfolioEntry(client.accountId,client.name,accounts.find(a=>a.id===client.accountId)||null,period.data))));
     const scheduled=await readPrivate<unknown>('monitoring/schedule/latest.json').catch(()=>({value:null}));
     return reply({accounts:rows,period:period.data,actor:session.user!.email,scheduling:{configured:!!process.env.CRON_SECRET,cadence:'07:15 UTC daily; 30-day checks refresh manually',lastRun:scheduled.value},loadedAt:new Date().toISOString()});
@@ -34,6 +35,6 @@ export async function POST(request:Request) {
   if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)return reply({error:'Use this workspace to refresh monitoring.'},403);
   const input=z.object({accountId:z.string().regex(/^act_\d+$/),period:periodSchema}).strict().safeParse(await request.json().catch(()=>null));
   if(!input.success)return reply({error:'Choose an assigned account and reporting period.'},400);
-  try {const account=await assignedAccount(await discoverMonitorAccounts(),input.data.accountId),snapshot=await refreshAccount(account,input.data.period as Period);return reply({snapshot:monitorSummary(snapshot)});}
+  try {const account=await assignedAccount(await discoverMonitorAccounts((await monitoredClients()).map(c=>c.accountId)),input.data.accountId),snapshot=await refreshAccount(account,input.data.period as Period);return reply({snapshot:monitorSummary(snapshot)});}
   catch(e){return reply({error:e instanceof MonitorConflict?e.message:'The account refresh could not be saved. Previous evidence remains available; retry this account.'},e instanceof MonitorConflict?409:503);}
 }

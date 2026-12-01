@@ -46,9 +46,11 @@ async function sample(account:MetaAccount) {
     readMonitorSource({path:id+'/ads',params:{fields:'id,name,account_id,effective_status',effective_status:JSON.stringify(['DISAPPROVED']),limit:'100'}},signal),
     readMonitorSource({path:id+'/campaigns',params:{fields:'id,name,account_id,recommendations',limit:'100'}},signal),
   ]);
-  const recommendations=advice.data?.every(row=>row.account_id===id.slice(4) && /^\d+$/.test(String(row.id)) && Array.isArray(row.recommendations)) ? advice.data.flatMap(row=>
-    (Array.isArray(row.recommendations)?row.recommendations:[]).filter(r=>r && (typeof r.title==='string'||typeof r.message==='string')).map(r=>({campaignId:String(row.id),campaign:String(row.name||row.id),title:String(r.title||'Meta recommendation'),message:typeof r.message==='string'?r.message:''}))) : null;
-  return {...hourlyAccount(account,day,at,insights,campaigns,ads),recommendations};
+  const validCampaigns = advice.data?.every(row=>row.account_id===id.slice(4) && /^\d+$/.test(String(row.id)));
+  const recommendations = validCampaigns ? advice.data!.flatMap(row=>
+    (Array.isArray(row.recommendations)?row.recommendations:[]).filter(r=>r && (typeof r.title==='string'||typeof r.message==='string')).map(r=>({campaignId:String(row.id),campaign:String(row.name||row.id),title:String(r.title||'Meta recommendation'),message:typeof r.message==='string'?r.message:''}))) : [];
+  const coverageComplete = !!validCampaigns && advice.data!.every(row=>Array.isArray(row.recommendations));
+  return {...hourlyAccount(account,day,at,insights,campaigns,ads),recommendations:recommendations.length || coverageComplete ? recommendations : null};
 }
 export async function syncHourly() {
   const now=new Date(),slot=now.toISOString().slice(0,13);
@@ -62,7 +64,7 @@ export async function syncHourly() {
   try {
     const baseline=await currentHourly();
     if(baseline.value && baseline.value.slot>=slot)return {status:'already_checked',run:baseline.value};
-    const clients=await monitoredClients(), accounts=await discoverMonitorAccounts().catch(()=>null);
+    const clients=await monitoredClients(), accounts=await discoverMonitorAccounts(clients.map(c=>c.accountId)).catch(()=>null);
     const rows:HourlyAccount[]=[];
     let cursor=0;
     await Promise.all(Array.from({length:3},async()=>{
@@ -71,7 +73,7 @@ export async function syncHourly() {
         const result=account ? await sample(account).catch(()=>null):null;
         const prior=baseline.value?.rows.find(r=>r.id===client.accountId);
         rows.push(result ? {...result,lastSuccessAt:result.lastSuccessAt??prior?.lastSuccessAt??null} :
-          {id:client.accountId,name:client.name,status:'limited',alert:accounts?'Account unavailable or source read failed':'Meta connection unavailable',today:null,active:null,rejected:[],lastSuccessAt:prior?.lastSuccessAt??null,checkedAt:new Date().toISOString()});
+          {id:client.accountId,name:client.name,status:'limited',alert:!accounts?'Meta connection unavailable':account?'Hourly source read failed':'Assigned account unavailable from Meta · check asset access',today:null,active:null,rejected:[],lastSuccessAt:prior?.lastSuccessAt??null,checkedAt:new Date().toISOString()});
       }
     }));
     rows.sort((a,b)=>a.name.localeCompare(b.name));

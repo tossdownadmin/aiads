@@ -43,16 +43,30 @@ export async function readMonitorSource(query: Query, signal: AbortSignal): Prom
   }
 }
 
-export async function discoverMonitorAccounts():Promise<MetaAccount[]> {
-  const source=await readMonitorSource({path:'me/adaccounts',params:{fields:'id,name,account_status,currency,timezone_name',limit:'100'}},AbortSignal.timeout(24000));
+const accountFields = 'id,name,account_status,currency,timezone_name';
+function accountMetadata(row: Row): MetaAccount {
+  const id=String(row.id), currency=String(row.currency), timezone=String(row.timezone_name||'');
+  if(!/^act_\d+$/.test(id)||!/^[A-Z]{3}$/.test(currency)||!timezone)throw Error('Meta account metadata is incomplete.');
+  accountToday(timezone);
+  return {id,currency,timezone,name:String(row.name||id),status:Number(row.account_status)};
+}
+export async function discoverMonitorAccounts(assignedIds: string[] = []): Promise<MetaAccount[]> {
+  const signal=AbortSignal.timeout(24000);
+  const source=await readMonitorSource({path:'me/adaccounts',params:{fields:accountFields,limit:'100'}},signal);
   if(!source.data)throw Error('The Meta account connection could not be read. Retry the connection.');
-  const ids=new Set<string>();
-  return source.data.map(row=>{
-    const id=String(row.id),currency=String(row.currency),timezone=String(row.timezone_name||'');
-    if(!/^act_\d+$/.test(id)||ids.has(id)||!/^[A-Z]{3}$/.test(currency)||!timezone)throw Error('Meta account metadata is incomplete.');
-    accountToday(timezone);ids.add(id);
-    return {id,currency,timezone,name:String(row.name||id),status:Number(row.account_status)};
-  });
+  const accounts=source.data.map(accountMetadata),ids=new Set(accounts.map(a=>a.id));
+  if(ids.size!==accounts.length)throw Error('Duplicate Meta account metadata.');
+  const missing=[...new Set(assignedIds)].filter(id=>/^act_\d+$/.test(id)&&!ids.has(id));
+  for(let i=0;i<missing.length;i+=3) {
+    const found=await Promise.all(missing.slice(i,i+3).map(async id=>{
+      const direct=await readMonitorSource({path:id,params:{fields:accountFields},single:true},signal);
+      const row=direct.data?.[0];
+      if(row?.id!==id)return null;
+      try{return accountMetadata(row);}catch{return null;}
+    }));
+    for(const account of found)if(account)accounts.push(account);
+  }
+  return accounts;
 }
 
 export function monitoringWindows(account:MetaAccount,period:Period,now=new Date()) {

@@ -29,3 +29,14 @@ it('falls back only for an explicitly unsupported Instagram field and preserves 
  expect(result.sources.currentCampaigns.state).toBe('available');expect(result.sources.currentCampaigns.params.fields).not.toContain('instagram_profile_visits');
  expect(result.sources.adsets.params.fields).toContain('destination_type');
 });
+
+it('checks missing assigned IDs directly and requires the returned ID to match',async()=>{
+ const details={name:'Assigned',account_status:1,currency:'CAD',timezone_name:'America/Toronto'};
+ const fetch=vi.fn(async(url:URL)=>url.pathname.endsWith('adaccounts')
+  ? Response.json({data:[{...details,id:'act_1'}]})
+  : Response.json({...details,id:'act_2'}));
+ vi.stubGlobal('fetch',fetch);
+ const accounts=await discoverMonitorAccounts(['act_1','act_2','act_3']);
+ expect(accounts.map(a=>a.id)).toEqual(['act_1','act_2']);
+ expect(fetch).toHaveBeenCalledTimes(3);
+});

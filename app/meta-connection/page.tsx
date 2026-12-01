@@ -4,7 +4,7 @@ import {signIn} from 'next-auth/react';
 import WorkspaceShell from '../workspace-shell';
 import type {ConnectionStatus} from '../../lib/meta/connection';
 import '../monitoring/monitor.css';
-type View={connection:ConnectionStatus;canManage:boolean;reachable:boolean;callback:string|null;available:{id:string;name:string}[];assigned:number};
+type View={connection:ConnectionStatus;canManage:boolean;reachable:boolean;callback:string|null;available:{id:string;name:string}[];assigned:number;assignedAccessible:number|null};
 export default function MetaConnection(){
   const [view,setView]=useState<View|null>(null),[message,setMessage]=useState(''),[sign,setSign]=useState(false),[account,setAccount]=useState(''),[editing,setEditing]=useState(false),[busy,setBusy]=useState(false);
   async function load(){
@@ -22,7 +22,7 @@ export default function MetaConnection(){
     <header className="mo-hero"><div><h1>Meta connection</h1><p>Authorize the workspace and choose which accounts to monitor.</p></div><a className="mo-secondary" href="/">Monitoring</a></header>
     {message&&<p role="status" className="mo-notice">{message}</p>}
     {sign?<button className="mo-primary" onClick={()=>void signIn('google',{callbackUrl:'/meta-connection'})}>Sign in to your workspace</button>:view?<>
-    <section className="mo-panel mo-connect"><h2>Advertising data access</h2><p>{view.connection.mode==='oauth'?'MetrixMate Ads Connector':view.connection.mode==='server'?'Existing server connection · MetrixMate OAuth pending':'Awaiting Meta authorization'} · {view.reachable?'Accounts accessible':'Account list unavailable'} · {view.assigned} assigned accounts</p>
+    <section className="mo-panel mo-connect"><h2>Advertising data access</h2><p>{view.connection.mode==='oauth'?'MetrixMate Ads Connector':view.connection.mode==='server'?'Existing server connection · MetrixMate OAuth pending':'Awaiting Meta authorization'} · {view.assignedAccessible===null?'Account list unavailable':view.assignedAccessible+' of '+view.assigned+' assigned accounts accessible'}</p>
     {view.connection.expiresAt&&<p>Authorization expires {new Date(view.connection.expiresAt).toLocaleString()}</p>}
     {view.canManage&&view.connection.configured?<form method="post" action="/api/meta/connection/start"><button className="mo-primary">{view.connection.mode==='oauth'?'Reconnect MetrixMate':'Connect MetrixMate'}</button></form>:
     <p>{view.connection.configured?'A workspace connection administrator can authorize Meta.':'Set the MetrixMate Ads Connector app secret in the production environment to enable reporting OAuth.'}</p>}

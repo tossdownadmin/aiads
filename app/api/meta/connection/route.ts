@@ -1,5 +1,6 @@
 import {paidSourceSession} from '../../../../lib/competitors/auth';
 import {connectionStatus,mayConnect,oauthConfigured,callbackUrl} from '../../../../lib/meta/connection';
+import {discoverMonitorAccounts} from '../../../../lib/monitoring/provider';
 import {getAdAccounts} from '../../../../lib/meta/read';
 import {enrollAccount,monitoredClients} from '../../../../lib/monitoring/assignments';
 import {MonitorConflict} from '../../../../lib/monitoring/store';
@@ -8,9 +9,11 @@ export async function GET(){
   const email=(await paidSourceSession())?.user?.email;
   if(!email)return reply({error:'Sign in to view the Meta connection.'},401);
   try{
-    const [connection,accounts,assigned]=await Promise.all([connectionStatus(),getAdAccounts().catch(()=>null),monitoredClients()]);
+    const [connection,assigned]=await Promise.all([connectionStatus(),monitoredClients()]);
+    const accounts=await discoverMonitorAccounts(assigned.map(a=>a.accountId)).catch(()=>null);
+    const accessibleIds=new Set(accounts?.map(a=>a.id));
     return reply({connection,canManage:mayConnect(email),callback:oauthConfigured()?callbackUrl().href:null,reachable:accounts!==null,
-      available:accounts?.filter(a=>!assigned.some(s=>s.accountId===a.id)).map(a=>({id:a.id,name:a.name}))||[], assigned:assigned.length});
+      available:accounts?.filter(a=>!assigned.some(s=>s.accountId===a.id)).map(a=>({id:a.id,name:a.name}))||[], assigned:assigned.length,assignedAccessible:accounts ? assigned.filter(a=>accessibleIds.has(a.accountId)).length : null});
   }catch{return reply({error:'Unable to read the workspace connection.'},503);}
 }
 export async function POST(request:Request){
