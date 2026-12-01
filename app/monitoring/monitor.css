@@ -26,3 +26,5 @@
 .mo-ring-fill{stroke:currentColor}
 .mo-ring.neutral .mo-ring-track{stroke-dasharray:3 3}
 .mo-accounts .mo-score-cell small{margin:0}
+
+.hourly-board{margin:0 0 1.5rem}.hourly-board td{vertical-align:top}.hourly-board td:nth-child(3),.hourly-board td:nth-child(4){min-width:13rem;max-width:24rem;white-space:normal}.hourly-board td a:not(.mo-secondary){display:block;margin-top:.3rem}.hourly-board td small{display:block}.hourly-tools,.mo-connect{display:flex;gap:.75rem}.hourly-tools{align-items:center;flex-wrap:wrap}.hourly-tools select,.mo-connect select{padding:.55rem;border:1px solid #d5dbe4;background:white;border-radius:.5rem}.hourly-message{padding:0 1rem 1rem}.mo-connect{align-items:flex-start;flex-direction:column;margin-bottom:1rem;padding:1.25rem}.mo-connect p,.mo-connect h2{margin:0}.hourly-board summary{cursor:pointer}

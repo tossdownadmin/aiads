@@ -14,7 +14,7 @@ export async function PUT(request:Request) {
   if(['reviewed','dismissed','snoozed'].includes(value.state)&&!value.note)return reply({error:'Add a reason or review note for this state.'},400);
   if(value.state==='snoozed'&&(!value.snoozedUntil||Date.parse(value.snoozedUntil)<=Date.now()||Date.parse(value.snoozedUntil)>Date.now()+30*86400000))return reply({error:'Choose a snooze expiry within the next 30 days.'},400);
   try {
-    assignedAccount(await discoverMonitorAccounts(),value.accountId);
+    await assignedAccount(await discoverMonitorAccounts(),value.accountId);
     const snapshot=await latestMonitor(value.accountId,value.period);
     if(!snapshot?.findings.some(f=>f.id===value.issueId))return reply({error:'This signal is absent from the latest saved run. Reload the queue.'},409);
     return reply(await saveIssue(value.accountId,value.period,{issueId:value.issueId,accountId:value.accountId,state:value.state,owner:value.owner,note:value.note,...(value.state==='snoozed'?{snoozedUntil:value.snoozedUntil}:{}),updatedAt:new Date().toISOString(),updatedBy:session.user!.email!},value.version));

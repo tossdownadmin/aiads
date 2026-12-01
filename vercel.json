@@ -11,6 +11,10 @@
     {
       "path": "/api/meta/reports/daily/cron",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/monitoring/hourly/cron",
+      "schedule": "5 * * * *"
     }
   ]
 }

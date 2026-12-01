@@ -117,6 +117,7 @@ export function evaluateMonitor(input:{id:string;account:MetaAccount;period:Peri
         const oldCost=campaignCost(false);item.previousCostId=oldCost.id;
         if(metric.value!==null&&before.value!==null&&compare(metric.value,method.thresholds.minimumOutcomes)>=0&&compare(before.value,method.thresholds.minimumOutcomes)>=0&&cost.value!==null&&oldCost.value!==null&&compare(oldCost.value,'0')>0&&priorReconciles&&integrity==='verified') {
           trendEligible++;
+          if(compare(cost.value,oldCost.value)<0)item.improvedCost=true;
           if(compare(cost.value,multiply(oldCost.value,method.thresholds.costIncrease))>=0)issue('efficiency-trend','Campaign result cost increased',name+': '+cost.label+' is '+formatMoney(cost.value,account.currency)+' versus '+formatMoney(oldCost.value,account.currency)+' in the previous period.','Review the campaign mix, attribution, results and configuration changes across these dates. This uses the current goal to select a named metric; it does not establish the historical goal or a cause.',[a.spend,metric,cost,b.spend,before,oldCost],'medium','performance',id,name);
         }
       }

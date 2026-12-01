@@ -1,3 +1,4 @@
+import {metaAccessToken} from '../meta/connection';
 import type { MetaAccount } from '../meta/read';
 import { accountToday, previousWindow, shiftDay, type Window } from '../reports/model';
 import type { Period, Row, Source, SourceKey, Sources } from './types';
@@ -8,10 +9,10 @@ const FIELDS = 'account_id,account_currency,date_start,date_stop,spend,impressio
 type Query = {path:string;params:Record<string,string>;single?:boolean};
 
 /** GET-only reader; no tokens, provider messages or paging URLs enter stored evidence. */
-async function read(query: Query, signal: AbortSignal): Promise<Source> {
+export async function readMonitorSource(query: Query, signal: AbortSignal): Promise<Source> {
   const source:Source = {state:'unavailable',apiVersion:VERSION,path:query.path,params:query.params,retrievedAt:new Date().toISOString(),data:null};
   try {
-    const token=process.env.META_SYSTEM_USER_TOKEN;
+    const token=await metaAccessToken();
     if(!token)throw Error('connection');
     const rows:Row[]=[],cursors=new Set<string>();let after:string|undefined;
     for(let page=0;page<100;page++) {
@@ -21,7 +22,7 @@ async function read(query: Query, signal: AbortSignal): Promise<Source> {
       if(!response.ok&&response.status===400&&query.params.fields?.split(',').includes('instagram_profile_visits')) {
         const error=await response.json().catch(()=>null);
         if(error?.error?.code===100&&/instagram_profile_visits/.test(String(error.error.message))&&/not.*valid|invalid|nonexisting|does not exist|unsupported/i.test(String(error.error.message))) {
-          return read({...query,params:{...query.params,fields:query.params.fields.split(',').filter(f=>f!=='instagram_profile_visits').join(',')}},signal);
+          return readMonitorSource({...query,params:{...query.params,fields:query.params.fields.split(',').filter(f=>f!=='instagram_profile_visits').join(',')}},signal);
         }
       }
       if(!response.ok)throw Error(response.status===429?'rate_limit':response.status===403?'permission':'source_request');
@@ -43,7 +44,7 @@ async function read(query: Query, signal: AbortSignal): Promise<Source> {
 }
 
 export async function discoverMonitorAccounts():Promise<MetaAccount[]> {
-  const source=await read({path:'me/adaccounts',params:{fields:'id,name,account_status,currency,timezone_name',limit:'100'}},AbortSignal.timeout(24000));
+  const source=await readMonitorSource({path:'me/adaccounts',params:{fields:'id,name,account_status,currency,timezone_name',limit:'100'}},AbortSignal.timeout(24000));
   if(!source.data)throw Error('The Meta account connection could not be read. Retry the connection.');
   const ids=new Set<string>();
   return source.data.map(row=>{
@@ -79,6 +80,6 @@ export async function collectMonitorSources(account:MetaAccount,period:Period,no
   // One wall-clock budget bounds a slow account. Individual failures do not erase others.
   const signal=AbortSignal.timeout(24000),sources={} as Sources;
   const entries=Object.entries(queries) as [SourceKey,Query][];let cursor=0;
-  await Promise.all(Array.from({length:4},async()=>{while(cursor<entries.length){const [key,query]=entries[cursor++];sources[key]=await read(query,signal);}}));
+  await Promise.all(Array.from({length:4},async()=>{while(cursor<entries.length){const [key,query]=entries[cursor++];sources[key]=await readMonitorSource(query,signal);}}));
   return {sources,window,previous};
 }

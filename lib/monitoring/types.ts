@@ -21,7 +21,7 @@ export type Finding = {
 };
 export type CampaignOutcome = {
   id:string; name:string; objective:string|null; goals:string[]; events:string[];
-  outcome:string|null; label:string; state:'reported'|'unreported'|'mixed'|'unsupported'|'unavailable';
+  improvedCost?:boolean; outcome:string|null; label:string; state:'reported'|'unreported'|'mixed'|'unsupported'|'unavailable';
   detail:string; resultId?:string; costId?:string; previousCostId?:string; spendId:string;
 };
 export type MonitorSnapshot = {

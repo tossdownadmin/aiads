@@ -1,3 +1,4 @@
+import {oauthConfigured,connectionStatus,metaAccessToken} from './connection';
 export type MetaLibraryAd = {
   id: string;
   page_id?: string;
@@ -31,8 +32,9 @@ const FIELDS = [
   'publisher_platforms',
 ].join(',');
 
-function getToken() {
+async function getToken() {
   const value = process.env.META_AD_LIBRARY_TOKEN;
+  if (!value && oauthConfigured() && (await connectionStatus()).mode === "oauth") return metaAccessToken();
   if (!value) throw new Error('META_AD_LIBRARY_TOKEN is not configured');
   return value;
 }
@@ -54,7 +56,7 @@ export async function searchMetaAdLibrary(input: MetaLibrarySearch) {
 
   const response = await fetch(url, {
     cache: 'no-store',
-    headers: { Authorization: `Bearer ${getToken()}` },
+    headers: { Authorization: `Bearer ${await getToken()}` },
   });
   const data = await response.json().catch(() => ({})) as {
     data?: MetaLibraryAd[];

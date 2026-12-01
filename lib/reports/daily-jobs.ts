@@ -65,15 +65,18 @@ export type PublicDailyJob = {
   failure?:DailyFailure;
 };
 const nextAccount = (job:DailyJob) => job.accountIds.find(id=>!job.completed.some(item=>item.id===id)&&!job.blocked?.some(item=>item.id===id));
+function completedJob(job: DailyJob, saved: SavedDaily): DailyJob {
+  return { ...job, status: "complete", updatedAt: saved.savedAt, lease: undefined, currentReview: undefined };
+}
 const publicJob = (job: DailyJob): PublicDailyJob => ({
   blocked:job.blocked,
   background:!!process.env.CRON_SECRET,
   id: job.id,
   status: job.status,
   date: job.date,
-  done: job.completed.length,
+  done: job.status === "complete" ? job.accountIds.length : job.completed.length,
   total: job.accountIds.length,
-  nextAccount: nextAccount(job),
+  nextAccount: job.status === "complete" ? undefined : nextAccount(job),
   skill: skillVersion(job.skill),
   leaseUntil: job.lease?.until,
   error: job.error,
@@ -128,14 +131,9 @@ export async function dailyState() {
   return {
     saved: saved.value,
     version: saved.version,
-    job: pending.value
-      ? {
-          ...publicJob(pending.value),
-          ...(saved.value?.jobId === pending.value.id
-            ? { status: "complete" as const }
-            : {}),
-        }
-      : null,
+    job: pending.value ? publicJob(saved.value?.jobId === pending.value.id
+      ? completedJob(pending.value, saved.value)
+      : pending.value) : null,
   };
 }
 export async function startDaily(input: {
@@ -154,7 +152,7 @@ export async function startDaily(input: {
     throw new DailyConflict(
       "A newer report was saved. Reload before starting an update.",
     );
-  if (pending.value?.status === "running")
+  if (pending.value?.status === "running" && previous.value?.jobId !== pending.value.id)
     throw new DailyConflict(
       "An update is already pending. Resume or discard it first.",
     );
@@ -257,12 +255,16 @@ export async function advanceDaily(id: string) {
       "The pending update is unavailable. Reload the saved report.",
     );
   const previous = await read<SavedDaily>(savedPath);
-  if (previous.value?.jobId === id)
+  if (previous.value?.jobId === id) {
+    const complete = completedJob(job, previous.value);
+    if (job.status !== "complete")
+      await write(jobPath, complete, current.version);
     return {
       saved: previous.value,
       version: previous.version,
-      job: { ...publicJob(job), status: "complete" as const },
+      job: publicJob(complete),
     };
+  }
   if (previous.version !== job.baseVersion)
     throw new DailyConflict(
       "A different report was saved while this update was pending. Start a new update.",
@@ -395,12 +397,7 @@ export async function advanceDaily(id: string) {
       jobId: job.id,
     };
     const version = await write(savedPath, saved, job.baseVersion);
-    const complete = {
-      ...leased,
-      status: "complete" as const,
-      lease: undefined,
-      updatedAt: saved.savedAt,
-    };
+    const complete = completedJob(leased, saved);
     await write(jobPath, complete, leaseVersion).catch(() =>
       console.error("Daily completion marker unavailable", { job: job.id }),
     );

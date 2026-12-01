@@ -1,3 +1,4 @@
+import {metaConfigured} from '../../../../lib/meta/connection';
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { paidSourceSession } from "../../../../lib/competitors/auth";
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
     .safeParse(await request.json().catch(() => null));
   if (!input.success)
     return reply({ error: "Select an available Meta ad account." }, 400);
-  if (!process.env.META_SYSTEM_USER_TOKEN)
+  if (!metaConfigured())
     return reply({ error: "The Meta connection is unavailable." }, 503);
   try {
     const account = (await getAdAccounts()).find(

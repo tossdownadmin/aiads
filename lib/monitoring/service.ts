@@ -1,4 +1,4 @@
-import {activeClients} from '../../config/active-clients';
+import {monitoredClients} from './assignments';
 import {readClientContext} from '../reports/client-context';
 import type {MetaAccount} from '../meta/read';
 import {evaluateMonitor} from './engine';
@@ -16,8 +16,8 @@ export function monitorSummary(snapshot:MonitorSnapshot):MonitorSummary {
   while(changed){changed=false;for(const fact of snapshot.evidence)if(keep.has(fact.id))for(const id of fact.inputs||[])if(!keep.has(id)){keep.add(id);changed=true;}}
   return {...summary,evidence:snapshot.evidence.filter(f=>keep.has(f.id))};
 }
-export function assignedAccount(accounts:MetaAccount[],id:string) {
-  if(!activeClients.some(client=>client.accountId===id))throw Error('Monitoring is limited to the assigned reporting portfolio.');
+export async function assignedAccount(accounts:MetaAccount[],id:string) {
+  if(!(await monitoredClients()).some(client=>client.accountId===id))throw Error('Monitoring is limited to the assigned reporting portfolio.');
   const account=accounts.find(a=>a.id===id);if(!account)throw Error('This assigned account is unavailable to the current Meta connection.');return account;
 }
 export async function refreshAccount(account:MetaAccount,period:Period) {

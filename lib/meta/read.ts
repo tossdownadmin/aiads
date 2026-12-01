@@ -1,25 +1,26 @@
+import {editingAccessToken, metaAccessToken} from './connection';
 const GRAPH_VERSION = process.env.META_API_VERSION || 'v27.0';
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 export type MetaAccount = { id: string; name: string; status: number; currency: string; timezone?: string };
-function token() { const value = process.env.META_SYSTEM_USER_TOKEN; if (!value) throw new Error('Meta connection is not configured'); return value; }
-export async function fetchGraph(path: string, params: Record<string,string> = {}) {
+export async function fetchGraph(path: string, params: Record<string,string> = {}, access: 'reporting' | 'editing' = 'reporting') {
   const url = new URL(`${GRAPH}/${path}`);
   Object.entries(params).forEach(([key,value])=>url.searchParams.set(key,value));
-  let response = await fetch(url, { cache: 'no-store', headers: { Authorization: `Bearer ${token()}` } });
+  const token = access === 'editing' ? editingAccessToken() : await metaAccessToken();
+  let response = await fetch(url, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
   if (response.status === 429 || response.status >= 500) {
     await new Promise(resolve => setTimeout(resolve, 300));
-    response = await fetch(url, { cache: 'no-store', headers: { Authorization: `Bearer ${token()}` } });
+    response = await fetch(url, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
   }
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data?.error?.message || `Meta API returned ${response.status}`), { code: data?.error?.code, status: response.status });
   return data;
 }
-export async function fetchAllPages<T>(path: string, params: Record<string,string>) {
+export async function fetchAllPages<T>(path: string, params: Record<string,string>, access: 'reporting' | 'editing' = 'reporting') {
   const records: T[] = [];
   const cursors = new Set<string>();
   let after: string | undefined;
   for (let page = 0; page < 100; page += 1) {
-    const data = await fetchGraph(path, { ...params, ...(after ? { after } : {}) });
+    const data = await fetchGraph(path, { ...params, ...(after ? { after } : {}) }, access);
     records.push(...((data.data || []) as T[]));
     const next = data.paging?.cursors?.after as string | undefined;
     if (!data.paging?.next) return records;

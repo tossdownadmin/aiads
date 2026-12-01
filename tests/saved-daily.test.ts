@@ -41,6 +41,28 @@ it('publishes only a fully analyzed report, retains provenance and does not reru
  expect(api.put.mock.calls.find(c=>c[0]===savedPath)?.[2]).toMatchObject({access:'private',ifMatch:'v1'});expect(api.analyze).toHaveBeenCalledTimes(1);await post({action:'advance',jobId:job.id});expect(api.analyze).toHaveBeenCalledTimes(1);
  expect(api.analyze.mock.calls[0][0].reviewContext).toBeNull();
 });
+it.each(['worker', 'operator'])('recovers a published report with an unfinished job marker through the %s', async (entry) => {
+  const { workDailyPending } = await import('../lib/reports/daily-jobs');
+  const job = await start();
+  const interrupted = structuredClone(blobs.get(pending)!.value);
+  const published = await (await post({ action: 'advance', jobId: job.id })).json();
+  // Simulate a worker stopping after the report is published and before the final marker is saved.
+  blobs.get(pending)!.value = { ...interrupted, lease: { token: 'interrupted', until: Date.now() + 60000 } };
+
+  const state = await (await GET()).json();
+  expect(state.job).toMatchObject({ status: 'complete', done: 1, total: 1 });
+  expect(state.job.nextAccount).toBeUndefined();
+  expect(state.job.leaseUntil).toBeUndefined();
+  if (entry === 'worker') {
+    expect(await workDailyPending()).toMatchObject({ status: 'complete', done: 1 });
+    expect(await workDailyPending()).toEqual({ status: 'idle' });
+  }
+  const next = await post({ action: 'start', version: published.version, accountIds: [account.id] });
+  expect(next.status).toBe(200);
+  expect((await next.json()).job.id).not.toBe(job.id);
+  expect(blobs.get(savedPath)!.value.jobId).toBe(job.id);
+  expect(api.analyze).toHaveBeenCalledTimes(1);
+});
 it('keeps the last report and retries saved context after an outage without caching missing targets',async()=>{
  const job=await start({date:'2025-01-10'});
  const privateFailure='Blob unavailable; Bearer private-token';

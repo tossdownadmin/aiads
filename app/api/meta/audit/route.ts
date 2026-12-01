@@ -1,3 +1,4 @@
+import {metaConfigured} from '../../../../lib/meta/connection';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import {getAdAccounts} from '../../../../lib/meta/read';
@@ -16,7 +17,7 @@ export async function POST(request:Request){
  if(!await verifyAdminSession())return reply({error:'Unauthorized'},401);
  const input=schema.safeParse(await request.json().catch(()=>null));
  if(!input.success)return reply({error:'Choose an account, reporting window, scope and approved method.'},400);
- if(!process.env.META_SYSTEM_USER_TOKEN)return reply({error:'The Meta connection is unavailable.'},503);
+ if(!metaConfigured())return reply({error:'The Meta connection is unavailable.'},503);
  try{
   const [skills,accounts]=await Promise.all([listApprovedSkills(),getAdAccounts()]);
   const skill=skills.find(s=>s.name===input.data.skillName&&s.categories.includes('analysis')&&s.platforms.includes('meta')&&!s.categories.includes('competitor_intel')&&!s.writeActions&&s.risk!=='high');

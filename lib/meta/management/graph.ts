@@ -1,3 +1,5 @@
+import {additionalAccounts} from '../../monitoring/assignments';
+import {editingAccessToken} from '../connection';
 import { fetchGraph, fetchAllPages } from '../read';
 import type { Entity, Kind } from './types';
 
@@ -22,17 +24,19 @@ export async function inventory(accountId:string,kind:Kind,parentId?:string) {
   return fetchAllPages<Entity>(`${parentId||accountId}/${edges[kind]}`,{fields:kind==='creative'?galleryCreativeFields:kind==='ad'?galleryAdFields:fields[kind],limit:'100'});
 }
 export async function accountAccess(accountId:string) {
-  const account=await fetchGraph(accountId,{fields:'id,name,currency,timezone_name,account_status,user_tasks'});
-  const permissions=await fetchAllPages<{permission:string;status:string}>('me/permissions',{limit:'100'});
+  const writer = Boolean(process.env.META_SYSTEM_USER_TOKEN);
+  const writerAccount = writer ? await fetchGraph(accountId,{fields:'id,name,currency,timezone_name,account_status,user_tasks'},'editing').catch(()=>null) : null;
+  const account = writerAccount ?? await fetchGraph(accountId,{fields:'id,name,currency,timezone_name,account_status'});
+  const permissions = writerAccount ? await fetchAllPages<{permission:string;status:string}>('me/permissions',{limit:'100'},'editing').catch(()=>[]) : [];
   const management=permissions.some(p=>p.permission==='ads_management'&&p.status==='granted');
-  const tasks=Array.isArray(account.user_tasks)?account.user_tasks:[];
+  const tasks=Array.isArray(writerAccount?.user_tasks)?writerAccount.user_tasks:[];
   const role=tasks.some((t:string)=>t==='MANAGE'||t==='ADVERTISE');
   const ids=(process.env.META_WRITE_ACCOUNT_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
   const reasons:string[]=[];
   if(process.env.META_WRITE_ENABLED!=='true')reasons.push('Campaign editing has not been enabled on the server.');
-  if(!ids.includes(accountId)&&!ids.includes(accountId.replace(/^act_/,'')))reasons.push('This account is not enabled for campaign editing.');
+  if(!ids.includes(accountId)&&!ids.includes(accountId.replace(/^act_/,'')) && !(await additionalAccounts().catch(()=>[])).some(row=>row.accountId===accountId && row.allowEditing))reasons.push('This account is not enabled for campaign editing.');
   if(!management)reasons.push('The Meta connection needs ads_management permission.');
-  if(!role)reasons.push('The system user needs advertiser or manager access to this account.');
+  if(!role)reasons.push('The connected Meta identity needs advertiser or manager access to this account.');
   if(Number(account.account_status)!==1)reasons.push('Meta reports that this account is not active.');
   if(!process.env.BLOB_READ_WRITE_TOKEN)reasons.push('Private change history storage is not configured.');
   return {account:{id:account.id,name:account.name,currency:account.currency,timezone:account.timezone_name,status:account.account_status},canWrite:reasons.length===0,reasons,permissionGranted:management,roleGranted:role};
@@ -40,8 +44,7 @@ export async function accountAccess(accountId:string) {
 /** Intentionally no retry: a timeout can mean Meta accepted the write. */
 export async function postGraph(path:string,values:Record<string,unknown>):Promise<Record<string,unknown>> {
   if(!/^(?:act_\d+\/(?:campaigns|adsets|ads|adcreatives|adimages|advideos)|\d+)$/.test(path))throw new Error('Unsupported Meta write path.');
-  const token=process.env.META_SYSTEM_USER_TOKEN;
-  if(!token)throw new Error('Meta connection unavailable.');
+  const token=editingAccessToken();
   const body=new URLSearchParams();
   for(const [key,value] of Object.entries(values))if(value!==undefined)body.set(key,typeof value==='object'?JSON.stringify(value):String(value));
   let response:Response;

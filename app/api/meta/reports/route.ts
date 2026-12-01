@@ -1,3 +1,4 @@
+import {metaConfigured} from '../../../../lib/meta/connection';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdminSession } from '../../../../lib/auth';
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
   if (!await verifyAdminSession()) return json({ error: 'Sign in to read Meta reports.' }, 401);
   const input = schema.safeParse(await request.json().catch(() => null));
   if (!input.success) return json({ error: 'Check the account, dates, budget and brief lengths.' }, 400);
-  if (!process.env.META_SYSTEM_USER_TOKEN) return json({ error: 'The Meta connection is unavailable.' }, 503);
+  if (!metaConfigured()) return json({ error: 'The Meta connection is unavailable.' }, 503);
   const data = input.data;
   try {
     const account = (await getAdAccounts()).find(a => a.id === data.accountId);

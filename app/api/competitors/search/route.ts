@@ -1,3 +1,4 @@
+import {oauthConfigured,connectionStatus} from '../../../../lib/meta/connection';
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { searchMetaAdLibrary } from "../../../../lib/meta/ad-library";
@@ -52,12 +53,13 @@ const schema = z.object({
 
 export async function GET() {
   const signedIn = await verifyPaidSourceSession();
+  const hasMeta = Boolean(process.env.META_AD_LIBRARY_TOKEN) || Boolean(signedIn && oauthConfigured() && (await connectionStatus()).mode === "oauth");
   return NextResponse.json(
     {
       sources: {
         meta: {
-          configured: Boolean(process.env.META_AD_LIBRARY_TOKEN),
-          ready: Boolean(process.env.META_AD_LIBRARY_TOKEN),
+          configured: hasMeta,
+          ready: hasMeta,
         },
         foreplay: {
           configured: Boolean(process.env.FOREPLAY_API_KEY),
@@ -212,7 +214,7 @@ export async function POST(request: Request) {
       { error: "Enter Meta search terms or Page IDs." },
       { status: 400 },
     );
-  if (!process.env.META_AD_LIBRARY_TOKEN) {
+  if (!process.env.META_AD_LIBRARY_TOKEN && !(oauthConfigured() && (await connectionStatus()).mode === "oauth")) {
     return NextResponse.json(
       {
         error:
